@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>ফটো থেকে পিডিএফ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1d1d1b;--muted:#6b6b66;--accent:#2563eb;--border:#ddd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1a19;--card:#262625;--text:#eee;--muted:#999;--accent:#6ea0ff;--border:#444}}
+:root[data-theme="dark"]{--bg:#1a1a19;--card:#262625;--text:#eee;--muted:#999;--accent:#6ea0ff;--border:#444}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Noto Sans Bengali",sans-serif;padding:16px}
+main{max-width:720px;margin:0 auto}
+h1{font-size:1.4rem;margin:0 0 12px}
+#drop{border:2px dashed var(--border);background:var(--card);border-radius:12px;padding:28px;text-align:center;cursor:pointer;color:var(--muted)}
+#drop.over{border-color:var(--accent)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+select,button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);cursor:pointer}
+button:disabled{opacity:.5}
+#list{display:grid;gap:8px}
+.item{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px}
+.item img{width:56px;height:56px;object-fit:cover;border-radius:6px}
+.item .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
+.item button{padding:4px 9px;cursor:pointer}
+#msg{color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>ফটো থেকে পিডিএফ</h1>
+<div id="drop">ছবি এখানে ড্র্যাগ করো অথবা ট্যাপ/ক্লিক করে বাছাই করো (JPG, PNG, WebP)</div>
+<input id="file" type="file" accept="image/*" multiple hidden>
+<div class="row">
+  <label>পেজ সাইজ:
+    <select id="size"><option value="a4">A4</option><option value="fit">ছবির সাইজ অনুযায়ী</option></select>
+  </label>
+  <label>মার্জিন:
+    <select id="margin"><option value="0">নেই</option><option value="10" selected>ছোট</option><option value="20">বড়</option></select>
+  </label>
+</div>
+<div id="list"></div>
+<div class="row">
+  <button id="go" class="primary" disabled>PDF বানাও</button>
+  <button id="clear">সব মুছো</button>
+  <span id="msg"></span>
+</div>
+</main>
+<script>
+var items=[];
+var $=function(i){return document.getElementById(i)};
+var drop=$('drop'),file=$('file');
+drop.onclick=function(){file.click()};
+drop.ondragover=function(e){e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=function(){drop.classList.remove('over')};
+drop.ondrop=function(e){e.preventDefault();drop.classList.remove('over');add(e.dataTransfer.files)};
+file.onchange=function(){add(file.files);file.value=''};
+function add(fs){
+  Array.prototype.forEach.call(fs,function(f){
+    if(f.type.indexOf('image/')===0)items.push({f:f,url:URL.createObjectURL(f)});
+  });
+  render();
+}
+function render(){
+  var l=$('list');l.textContent='';
+  items.forEach(function(it,i){
+    var d=document.createElement('div');d.className='item';
+    var im=document.createElement('img');im.src=it.url;
+    var n=document.createElement('div');n.className='n';n.textContent=(i+1)+'. '+it.f.name;
+    d.appendChild(im);d.appendChild(n);
+    [['↑',-1],['↓',1],['✕',0]].forEach(function(b){
+      var x=document.createElement('button');x.textContent=b[0];
+      x.onclick=function(){
+        if(b[1]===0){URL.revokeObjectURL(it.url);items.splice(i,1)}
+        else{var j=i+b[1];if(j<0||j>=items.length)return;var t=items[i];items[i]=items[j];items[j]=t}
+        render();
+      };
+      d.appendChild(x);
+    });
+    l.appendChild(d);
+  });
+  $('go').disabled=!items.length;
+}
+$('clear').onclick=function(){items.forEach(function(i){URL.revokeObjectURL(i.url)});items=[];render();$('msg').textContent=''};
+function load(url){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i)};i.onerror=rej;i.src=url})}
+function toJpeg(img){
+  var c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+  var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0);
+  return c.toDataURL('image/jpeg',0.92);
+}
+$('go').onclick=async function(){
+  var btn=$('go'),msg=$('msg');btn.disabled=true;msg.textContent='তৈরি হচ্ছে...';
+  try{
+    var jsPDF=window.jspdf.jsPDF,m=+$('margin').value,fit=$('size').value==='fit',doc=null;
+    for(var k=0;k<items.length;k++){
+      var img=await load(items[k].url),w=img.naturalWidth,h=img.naturalHeight;
+      var pw,ph;
+      if(fit){pw=w*0.2646;ph=h*0.2646}else{pw=w>h?297:210;ph=w>h?210:297}
+      var o=pw>ph?'l':'p';
+      if(!doc)doc=new jsPDF({unit:'mm',format:[pw,ph],orientation:o});else doc.addPage([pw,ph],o);
+      var mm=fit?0:m,aw=pw-2*mm,ah=ph-2*mm,s=Math.min(aw/w,ah/h),iw=w*s,ih=h*s;
+      doc.addImage(toJpeg(img),'JPEG',(pw-iw)/2,(ph-ih)/2,iw,ih);
+    }
+    var blob=doc.output('blob');
+    var dl=window.claude&&await window.claude.use('downloads');
+    if(dl){await dl.save({filename:'photos.pdf',data:blob})}
+    else{var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='photos.pdf';a.click()}
+    msg.textContent='হয়ে গেছে ✓';
+  }catch(e){msg.textContent=(e&&e.code==='declined')?'সেভ বাতিল হয়েছে':'কিছু একটা ভুল হয়েছে'}
+  btn.disabled=!items.length;
+};
+</script>
+</body>
+</html>
